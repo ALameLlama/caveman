@@ -136,6 +136,7 @@ Pick your agent. One command. Done.
 | **Claude Code** | `claude plugin marketplace add JuliusBrussee/caveman && claude plugin install caveman@caveman` |
 | **Codex** | Clone repo → `/plugins` → Search "Caveman" → Install |
 | **Gemini CLI** | `gemini extensions install https://github.com/JuliusBrussee/caveman` |
+| **OpenCode** | Add `"caveman@git+https://github.com/JuliusBrussee/caveman.git"` to `plugin` array |
 | **Cursor** | `npx skills add JuliusBrussee/caveman -a cursor` |
 | **Windsurf** | `npx skills add JuliusBrussee/caveman -a windsurf` |
 | **Copilot** | `npx skills add JuliusBrussee/caveman -a github-copilot` |
@@ -148,17 +149,17 @@ Install once. Use in every session for that install target after that. One rock.
 
 Auto-activation is built in for Claude Code, Gemini CLI, and the repo-local Codex setup below. `npx skills add` installs the skill for other agents, but does **not** install repo rule/instruction files, so Caveman does not auto-start there unless you add the always-on snippet below.
 
-| Feature | Claude Code | Codex | Gemini CLI | Cursor | Windsurf | Cline | Copilot |
-|---------|:-----------:|:-----:|:----------:|:------:|:--------:|:-----:|:-------:|
-| Caveman mode | Y | Y | Y | Y | Y | Y | Y |
-| Auto-activate every session | Y | Y¹ | Y | —² | —² | —² | —² |
-| `/caveman` command | Y | Y¹ | Y | — | — | — | — |
-| Mode switching (lite/full/ultra) | Y | Y¹ | Y | Y³ | Y³ | — | — |
-| Statusline badge | Y⁴ | — | — | — | — | — | — |
-| caveman-commit | Y | — | Y | Y | Y | Y | Y |
-| caveman-review | Y | — | Y | Y | Y | Y | Y |
-| caveman-compress | Y | Y | Y | Y | Y | Y | Y |
-| caveman-help | Y | — | Y | Y | Y | Y | Y |
+| Feature | Claude Code | Codex | Gemini CLI | OpenCode | Cursor | Windsurf | Cline | Copilot |
+|---------|:-----------:|:-----:|:----------:|:--------:|:------:|:--------:|:-----:|:-------:|
+| Caveman mode | Y | Y | Y | Y | Y | Y | Y | Y |
+| Auto-activate every session | Y | Y¹ | Y | Y⁵ | —² | —² | —² | —² |
+| `/caveman` command | Y | Y¹ | Y | Y⁵ | — | — | — | — |
+| Mode switching (lite/full/ultra) | Y | Y¹ | Y | Y⁵ | Y³ | Y³ | — | — |
+| Statusline badge | Y⁴ | — | — | — | — | — | — | — |
+| caveman-commit | Y | — | Y | Y⁵ | Y | Y | Y | Y |
+| caveman-review | Y | — | Y | Y⁵ | Y | Y | Y | Y |
+| caveman-compress | Y | Y | Y | Y⁵ | Y | Y | Y | Y |
+| caveman-help | Y | — | Y | Y⁵ | Y | Y | Y | Y |
 
 > [!NOTE]
 > Auto-activation works differently per agent: Claude Code uses SessionStart hooks, this repo's Codex dogfood setup uses `.codex/hooks.json`, Gemini uses context files. Cursor/Windsurf/Cline/Copilot can be made always-on, but `npx skills add` installs only the skill, not the repo rule/instruction files.
@@ -167,6 +168,7 @@ Auto-activation is built in for Claude Code, Gemini CLI, and the repo-local Code
 > ² Add the "Want it always on?" snippet below to those agents' system prompt or rule file if you want session-start activation.
 > ³ Cursor and Windsurf receive the full SKILL.md with all intensity levels. Mode switching works on-demand via the skill; no slash command.
 > ⁴ Available in Claude Code, but plugin install only nudges setup. Standalone `install.sh` / `install.ps1` configures it automatically when no custom `statusLine` exists.
+> ⁵ OpenCode installs via the `plugin` array, auto-activates in new sessions, and exposes the Caveman command surface through the plugin runtime.
 
 <details>
 <summary><strong>Claude Code — full details</strong></summary>
@@ -237,6 +239,33 @@ Auto-activates via `GEMINI.md` context file. Also ships custom Gemini commands:
 </details>
 
 <details>
+<summary><strong>OpenCode — full details</strong></summary>
+
+Add Caveman to your `opencode.json` plugin array:
+
+```json
+{
+  "plugin": ["caveman@git+https://github.com/JuliusBrussee/caveman.git"]
+}
+```
+
+Restart OpenCode. Caveman auto-activates from the first response in each new session.
+
+Commands:
+- `/caveman`
+- `/caveman ultra`
+- `/caveman-help`
+- `/caveman-commit`
+- `/caveman-review`
+- `/caveman:compress <file>`
+
+Disable for the current session with `normal mode` or `stop caveman`.
+
+See [`.opencode/INSTALL.md`](.opencode/INSTALL.md) for the install guide.
+
+</details>
+
+<details>
 <summary><strong>Cursor / Windsurf / Cline / Copilot — full details</strong></summary>
 
 `npx skills add` installs the skill file only — it does **not** install the agent's rule/instruction file, so caveman does not auto-start. For always-on, add the "Want it always on?" snippet below to your agent's rules or system prompt.
@@ -255,7 +284,7 @@ Copilot works with Chat, Edits, and Coding Agent.
 </details>
 
 <details>
-<summary><strong>Any other agent (opencode, Roo, Amp, Goose, Kiro, and 40+ more)</strong></summary>
+<summary><strong>Any other agent (Roo, Amp, Goose, Kiro, and 40+ more)</strong></summary>
 
 [npx skills](https://github.com/vercel-labs/skills) supports 40+ agents:
 
@@ -289,7 +318,6 @@ Code/commits/PRs: normal. Off: "stop caveman" / "normal mode".
 Where to put it:
 | Agent | File |
 |-------|------|
-| opencode | `.config/opencode/AGENTS.md` |
 | Roo | `.roo/rules/caveman.md` |
 | Amp | your workspace system prompt |
 | Others | your agent's system prompt or rules file |

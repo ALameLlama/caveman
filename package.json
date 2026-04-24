@@ -1,0 +1,6 @@
+{
+  "name": "caveman",
+  "version": "1.0.1",
+  "type": "module",
+  "main": ".opencode/plugins/caveman.js"
+}

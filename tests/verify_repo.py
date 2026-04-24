@@ -94,7 +94,14 @@ def verify_synced_files() -> None:
 def verify_manifests_and_syntax() -> None:
     section("Manifests And Syntax")
 
+    package = read_json(ROOT / "package.json")
+    ensure(package["main"] == ".opencode/plugins/caveman.js", "package.json main must point to OpenCode plugin")
+
+    plugin_dir_entries = sorted(path.name for path in (ROOT / ".opencode/plugins").iterdir())
+    ensure(plugin_dir_entries == ["caveman.js"], f".opencode/plugins must only contain caveman.js: {plugin_dir_entries}")
+
     manifest_paths = [
+        ROOT / "package.json",
         ROOT / ".agents/plugins/marketplace.json",
         ROOT / ".claude-plugin/plugin.json",
         ROOT / ".claude-plugin/marketplace.json",
@@ -106,8 +113,11 @@ def verify_manifests_and_syntax() -> None:
         read_json(path)
 
     run(["node", "--check", "hooks/caveman-config.js"])
+    run(["node", "--check", ".opencode/caveman-config.js"])
     run(["node", "--check", "hooks/caveman-activate.js"])
     run(["node", "--check", "hooks/caveman-mode-tracker.js"])
+    run(["node", "--check", ".opencode/plugins/caveman.js"])
+    run(["node", "--check", ".opencode/caveman-prompt.js"])
     run(["bash", "-n", "hooks/install.sh"])
     run(["bash", "-n", "hooks/uninstall.sh"])
     run(["bash", "-n", "hooks/caveman-statusline.sh"])
@@ -119,6 +129,174 @@ def verify_manifests_and_syntax() -> None:
     ensure("caveman-config.js" in uninstall_sh, "uninstall.sh missing caveman-config.js")
 
     print("JSON manifests and JS/bash syntax OK")
+
+
+def verify_opencode_caveman_config_behavior() -> None:
+    section("OpenCode Caveman Config")
+
+    helper_source = (ROOT / ".opencode/caveman-config.js").read_text()
+    ensure("safeWriteFlag" not in helper_source, "OpenCode helper should not include safeWriteFlag")
+    ensure("readFlag" not in helper_source, "OpenCode helper should not include readFlag")
+
+    with tempfile.TemporaryDirectory(prefix="opencode-caveman-config-") as temp_root:
+        temp_root_path = Path(temp_root)
+        xdg_config_home = temp_root_path / "xdg-config"
+        hermetic_xdg_config_home = temp_root_path / "missing-xdg-config"
+        appdata = temp_root_path / "appdata"
+        home = temp_root_path / "home"
+        xdg_config_home.mkdir(parents=True)
+        hermetic_xdg_config_home.mkdir(parents=True)
+        appdata.mkdir(parents=True)
+        home.mkdir(parents=True)
+
+        config_dir = xdg_config_home / "caveman"
+        config_dir.mkdir()
+        (config_dir / "config.json").write_text('{"defaultMode":"ultra"}\n')
+
+        behavior_check = """
+import assert from 'node:assert/strict';
+import { VALID_MODES, MODE_LABELS, getDefaultMode, isDisablePrompt, parseCommandMode } from './.opencode/caveman-config.js';
+import * as pluginModule from './.opencode/plugins/caveman.js';
+
+process.env.APPDATA = process.env.TEST_APPDATA;
+process.env.HOME = process.env.TEST_HOME;
+process.env.XDG_CONFIG_HOME = process.env.TEST_HERMETIC_XDG_CONFIG_HOME;
+process.env.CAVEMAN_DEFAULT_MODE = 'compress';
+
+assert.equal(getDefaultMode(), 'full');
+assert.equal(parseCommandMode('/caveman'), 'full');
+assert.equal(parseCommandMode('/caveman full'), 'full');
+assert.equal(parseCommandMode('/caveman ultrra'), null);
+assert.equal(parseCommandMode('/caveman wenyan'), 'wenyan');
+assert.equal(parseCommandMode('/caveman wenyan-full'), 'wenyan');
+assert.equal(parseCommandMode('/caveman-commit'), 'commit');
+assert.equal(parseCommandMode('/caveman-review'), 'review');
+assert.equal(parseCommandMode('/caveman:compress README.md'), 'compress');
+
+process.env.CAVEMAN_DEFAULT_MODE = '';
+process.env.XDG_CONFIG_HOME = process.env.TEST_CONFIG_XDG_CONFIG_HOME;
+
+assert.equal(getDefaultMode(), 'ultra');
+
+process.env.CAVEMAN_DEFAULT_MODE = 'lite';
+
+assert.equal(getDefaultMode(), 'lite');
+assert.equal(isDisablePrompt('normal mode'), true);
+assert.equal(isDisablePrompt('please stop caveman now'), true);
+assert.equal(isDisablePrompt('keep caveman active'), false);
+
+assert.equal(VALID_MODES.includes('full'), true);
+assert.equal(VALID_MODES.includes('compress'), true);
+assert.equal(MODE_LABELS.full, 'CAVEMAN');
+assert.equal(MODE_LABELS.wenyan, 'WENYAN');
+assert.equal(MODE_LABELS.compress, 'COMPRESS');
+
+for (const mode of VALID_MODES) {
+  assert.equal(typeof MODE_LABELS[mode], 'string');
+}
+
+assert.equal(typeof pluginModule.CavemanPlugin, 'function');
+
+const instance = await pluginModule.CavemanPlugin({});
+
+assert.equal(typeof instance.config, 'function');
+assert.equal(typeof instance, 'object');
+
+const config = {};
+const configResult = await instance.config(config);
+assert.equal(configResult, undefined);
+assert.equal(typeof config.command.caveman.template, 'string');
+assert.equal(typeof instance['tui.command.execute'], 'function');
+assert.equal(typeof instance['experimental.chat.messages.transform'], 'function');
+
+const transform = instance['experimental.chat.messages.transform'];
+const execute = instance['tui.command.execute'];
+
+process.env.CAVEMAN_DEFAULT_MODE = 'full';
+
+const firstPass = {
+  messages: [
+    {
+      info: { role: 'user' },
+      parts: [{ type: 'text', text: 'Explain pooling' }],
+    },
+  ],
+};
+
+await transform({ sessionId: 's1' }, firstPass);
+assert.equal(firstPass.messages[0].parts[0].text.includes('Level: full.'), true);
+
+await execute({ sessionId: 's1', command: 'caveman', args: 'ultra' }, {});
+await transform({ sessionId: 's1' }, firstPass);
+assert.equal(firstPass.messages[0].parts.filter((part) => part.type === 'text' && part.text.includes('CAVEMAN MODE ACTIVE.')).length, 1);
+assert.equal(firstPass.messages[0].parts[0].text.includes('Level: ultra.'), true);
+
+const disablePass = {
+  messages: [
+    ...firstPass.messages,
+    {
+      info: { role: 'user' },
+      parts: [{ type: 'text', text: 'normal mode' }],
+    },
+  ],
+};
+
+await transform({ sessionId: 's1' }, disablePass);
+assert.equal(disablePass.messages[0].parts.some((part) => part.type === 'text' && part.text.includes('CAVEMAN MODE ACTIVE.')), false);
+
+await execute({ sessionId: 's1', command: 'caveman', args: 'lite' }, {});
+const reactivatePass = {
+  messages: [
+    ...disablePass.messages,
+    {
+      info: { role: 'user' },
+      parts: [{ type: 'text', text: 'Try again' }],
+    },
+  ],
+};
+
+await transform({ sessionId: 's1' }, reactivatePass);
+assert.equal(reactivatePass.messages[0].parts[0].text.includes('Level: lite.'), true);
+
+process.env.CAVEMAN_DEFAULT_MODE = 'ultra';
+const defaultCommandOutput = {};
+await execute({ sessionId: 's2', command: 'caveman', args: '' }, defaultCommandOutput);
+assert.equal(defaultCommandOutput.template.includes('Requested mode: ultra.'), true);
+"""
+
+        run(
+            ["node", "--input-type=module", "-e", behavior_check],
+            env={
+                "TEST_APPDATA": str(appdata),
+                "TEST_CONFIG_XDG_CONFIG_HOME": str(xdg_config_home),
+                "TEST_HERMETIC_XDG_CONFIG_HOME": str(hermetic_xdg_config_home),
+                "TEST_HOME": str(home),
+            },
+        )
+
+    print("OpenCode caveman config behavior OK")
+
+
+def verify_opencode_runtime_surface() -> None:
+    section("OpenCode Runtime Surface")
+
+    readme = (ROOT / "README.md").read_text()
+    ensure("**OpenCode**" in readme, "README missing OpenCode install row")
+
+    print("OpenCode runtime surface checks OK")
+
+
+def verify_opencode_install_docs() -> None:
+    section("OpenCode Install Docs")
+
+    install_doc = ROOT / ".opencode" / "INSTALL.md"
+    ensure(install_doc.exists(), ".opencode/INSTALL.md missing")
+    ensure(
+        '"plugin": ["caveman@git+https://github.com/JuliusBrussee/caveman.git"]' in install_doc.read_text(),
+        ".opencode/INSTALL.md missing plugin-array install example",
+    )
+
+    print("OpenCode install docs OK")
 
 
 def verify_powershell_static() -> None:
@@ -225,7 +403,7 @@ def verify_hook_install_flow() -> None:
             ["node", "hooks/caveman-activate.js"],
             env={"HOME": str(home)},
         )
-        ensure("CAVEMAN MODE ACTIVE." in activate.stdout, "activation output missing caveman banner")
+        ensure("CAVEMAN MODE ACTIVE" in activate.stdout, "activation output missing caveman banner")
         ensure("STATUSLINE SETUP NEEDED" not in activate.stdout, "activation should stay quiet when custom statusline exists")
         ensure((claude_dir / ".caveman-active").read_text() == "full", "activation flag should default to full")
 
@@ -234,14 +412,14 @@ def verify_hook_install_flow() -> None:
             ["node", "hooks/caveman-activate.js"],
             env={"HOME": str(home), "CAVEMAN_DEFAULT_MODE": "ultra"},
         )
-        ensure("CAVEMAN MODE ACTIVE." in activate_custom.stdout, "activation with custom default missing banner")
+        ensure("CAVEMAN MODE ACTIVE" in activate_custom.stdout, "activation with custom default missing banner")
         ensure((claude_dir / ".caveman-active").read_text() == "ultra", "CAVEMAN_DEFAULT_MODE=ultra should set flag to ultra")
         # Test "off" mode — activation skipped, flag removed
         activate_off = run(
             ["node", "hooks/caveman-activate.js"],
             env={"HOME": str(home), "CAVEMAN_DEFAULT_MODE": "off"},
         )
-        ensure("CAVEMAN MODE ACTIVE." not in activate_off.stdout, "off mode should not emit caveman banner")
+        ensure("CAVEMAN MODE ACTIVE" not in activate_off.stdout, "off mode should not emit caveman banner")
         ensure(not (claude_dir / ".caveman-active").exists(), "off mode should remove flag file")
 
         # Test mode tracker with /caveman when default is off — should NOT write flag
@@ -274,7 +452,15 @@ def verify_hook_install_flow() -> None:
             capture_output=True,
             check=True,
         )
-        ensure(ultra_prompt.stdout == "", "mode tracker should stay silent")
+        reinforcement = json.loads(ultra_prompt.stdout)
+        ensure(
+            reinforcement["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit",
+            "mode tracker should emit UserPromptSubmit reinforcement",
+        )
+        ensure(
+            "CAVEMAN MODE ACTIVE (ultra)" in reinforcement["hookSpecificOutput"]["additionalContext"],
+            "mode tracker reinforcement missing active mode context",
+        )
         ensure((claude_dir / ".caveman-active").read_text() == "ultra", "mode tracker did not record ultra")
 
         subprocess.run(
@@ -321,6 +507,9 @@ def main() -> int:
     checks = [
         verify_synced_files,
         verify_manifests_and_syntax,
+        verify_opencode_caveman_config_behavior,
+        verify_opencode_runtime_surface,
+        verify_opencode_install_docs,
         verify_powershell_static,
         verify_compress_fixtures,
         verify_compress_cli,
