@@ -30,6 +30,22 @@ export function resolveCommandSkill(command = '') {
   return COMMAND_SKILLS[command] || command;
 }
 
+export function getCommandName(command) {
+  if (typeof command === 'string') {
+    return command;
+  }
+
+  if (command && typeof command.name === 'string') {
+    return command.name;
+  }
+
+  return '';
+}
+
+export function isOwnedCommand(commandName) {
+  return Object.hasOwn(COMMAND_SOURCES, commandName);
+}
+
 export function latestUserText(messages = []) {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
@@ -103,8 +119,14 @@ export async function CavemanPlugin(ctx = {}) {
     },
 
     async 'tui.command.execute'(input = {}) {
-      if (input.command !== 'caveman') {
-        return { template: commandTemplate(resolveCommandSkill(input.command), input.args) };
+      const commandName = getCommandName(input.command);
+
+      if (!isOwnedCommand(commandName)) {
+        return undefined;
+      }
+
+      if (commandName !== 'caveman') {
+        return { template: commandTemplate(resolveCommandSkill(commandName), input.args) };
       }
 
       const sessionID = getSessionKey(input);

@@ -8,7 +8,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 
 async function main() {
-  const { CavemanPlugin } = await import(
+  const { CavemanPlugin, getCommandName, isOwnedCommand } = await import(
     path.join(ROOT, 'plugins/caveman/.opencode-plugin/index.mjs')
   );
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-runtime-'));
@@ -68,6 +68,15 @@ async function main() {
     );
 
     assert.match(compressResult.template, /name:\s*caveman-compress/i);
+
+    const ignoredCommand = await plugin['tui.command.execute'](
+      { sessionID: 's-ignore', command: { name: 'help' }, args: '' },
+      {}
+    );
+
+    assert.strictEqual(ignoredCommand, undefined);
+    assert.strictEqual(isOwnedCommand(getCommandName({ name: 'caveman-help' })), true);
+    assert.strictEqual(isOwnedCommand(getCommandName({ name: 'help' })), false);
 
     const invalidResult = await plugin['tui.command.execute'](
       { sessionID: 's-invalid', command: 'caveman', args: 'nonsense' },
