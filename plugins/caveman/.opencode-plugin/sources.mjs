@@ -55,3 +55,24 @@ export function parseTomlCommand(source) {
 
   return command;
 }
+
+export function renderCommandMarkdown(name, source) {
+  const contents = readSource(source);
+
+  if (!source.endsWith('.toml')) {
+    return contents;
+  }
+
+  const command = parseTomlCommand(contents);
+  const frontmatter = [];
+
+  if (command.description) {
+    frontmatter.push(`description: ${command.description}`);
+  }
+
+  const header = frontmatter.length > 0
+    ? `---\n${frontmatter.join('\n')}\n---\n\n`
+    : '';
+
+  return `${header}${command.template || ''}`;
+}
