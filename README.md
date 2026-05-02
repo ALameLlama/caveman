@@ -163,11 +163,14 @@ By default the installer wires Claude Code's hooks + statusline + stats badge an
 |---|---|
 | **Claude Code** | `claude plugin marketplace add JuliusBrussee/caveman && claude plugin install caveman@caveman` |
 | **Gemini CLI** | `gemini extensions install https://github.com/JuliusBrussee/caveman` |
+| **OpenCode** | add `"caveman"` or `"github:JuliusBrussee/caveman"` to the `plugin` array in `opencode.json` |
 | **Cursor / Windsurf / Cline / Copilot** | `npx skills add JuliusBrussee/caveman -a <cursor\|windsurf\|cline\|github-copilot>` |
 | **Codex / opencode / Roo / Amp / Goose / Kiro / Augment / Aider Desk / Continue / Kilo / Junie / Trae / Warp / Tabnine / Mistral / Qwen / Devin / Droid / ForgeCode / Bob / Crush / iFlow / OpenHands / Qoder / Rovo Dev / Replit / Antigravity** | `npx skills add JuliusBrussee/caveman -a <profile>` (see `install.sh --list` for the full slug list) |
 | **Anything else (40+ agents)** | `npx skills add JuliusBrussee/caveman` (auto-detect) |
 
 Standalone Claude Code hooks (without plugin): `bash <(curl -s https://raw.githubusercontent.com/JuliusBrussee/caveman/main/hooks/install.sh)`. Windows: `irm https://raw.githubusercontent.com/JuliusBrussee/caveman/main/hooks/install.ps1 | iex`. Manual fallback for stubborn Windows envs lives in [`docs/install-windows.md`](docs/install-windows.md).
+
+OpenCode loads caveman natively, auto-enables it each session, syncs the canonical skills, and exposes `/caveman`, `/caveman-commit`, `/caveman-review`, `/caveman-help`, and `/caveman:compress`.
 
 Uninstall: disable the Claude plugin, `gemini extensions uninstall caveman`, or `npx skills remove caveman`.
 

@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+
+const fs = require('fs');
+const fsp = require('fs/promises');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+
+const ROOT = path.resolve(__dirname, '..');
+
+async function main() {
+  const { syncSkills } = await import(
+    path.join(ROOT, 'plugins/caveman/.opencode-plugin/assets.mjs')
+  );
+  const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'opencode-assets-'));
+  const env = { ...process.env, XDG_CONFIG_HOME: tempDir };
+  const customConfigDir = path.join(tempDir, 'custom-opencode');
+  const customEnv = { ...process.env, OPENCODE_CONFIG_DIR: customConfigDir };
+
+  try {
+    const firstRun = await syncSkills({ env });
+    const skillsRoot = path.join(tempDir, 'opencode', 'skills');
+    const expectedFiles = [
+      'caveman/SKILL.md',
+      'caveman-commit/SKILL.md',
+      'caveman-review/SKILL.md',
+      'caveman-help/SKILL.md',
+      'caveman-compress/SKILL.md',
+    ];
+
+    for (const relativePath of expectedFiles) {
+      assert.ok(
+        fs.existsSync(path.join(skillsRoot, relativePath)),
+        `Missing synced skill: ${relativePath}`
+      );
+    }
+
+    const cavemanTarget = path.join(skillsRoot, 'caveman', 'SKILL.md');
+    const before = await fsp.readFile(cavemanTarget, 'utf8');
+    const secondRun = await syncSkills({ env });
+    const after = await fsp.readFile(cavemanTarget, 'utf8');
+
+    assert.strictEqual(after, before, 'caveman skill content changed after rerun');
+    assert.deepStrictEqual(firstRun.unchanged, []);
+    assert.deepStrictEqual(secondRun.written, []);
+
+    const customRun = await syncSkills({ env: customEnv });
+    const customSkill = path.join(customConfigDir, 'skills', 'caveman', 'SKILL.md');
+    assert.ok(fs.existsSync(customSkill), 'Missing synced skill under OPENCODE_CONFIG_DIR');
+    assert.ok(
+      customRun.written.includes(customSkill),
+      'syncSkills should write into OPENCODE_CONFIG_DIR when set'
+    );
+  } finally {
+    await fsp.rm(tempDir, { recursive: true, force: true });
+  }
+
+  console.log('test_opencode_assets passed');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

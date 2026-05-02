@@ -168,6 +168,7 @@ def verify_manifests_and_syntax() -> None:
         ROOT / ".claude-plugin/marketplace.json",
         ROOT / ".codex/hooks.json",
         ROOT / "gemini-extension.json",
+        ROOT / "package.json",
         ROOT / "plugins/caveman/.codex-plugin/plugin.json",
     ]
     for path in manifest_paths:
@@ -176,6 +177,11 @@ def verify_manifests_and_syntax() -> None:
     run(["node", "--check", "hooks/caveman-config.js"])
     run(["node", "--check", "hooks/caveman-activate.js"])
     run(["node", "--check", "hooks/caveman-mode-tracker.js"])
+    run(["node", "--check", "plugins/caveman/.opencode-plugin/paths.mjs"])
+    run(["node", "--check", "plugins/caveman/.opencode-plugin/sources.mjs"])
+    run(["node", "--check", "plugins/caveman/.opencode-plugin/assets.mjs"])
+    run(["node", "--check", "plugins/caveman/.opencode-plugin/state.mjs"])
+    run(["node", "--check", "plugins/caveman/.opencode-plugin/index.mjs"])
     run(["bash", "-n", "hooks/install.sh"])
     run(["bash", "-n", "hooks/uninstall.sh"])
     run(["bash", "-n", "hooks/caveman-statusline.sh"])
@@ -187,6 +193,26 @@ def verify_manifests_and_syntax() -> None:
     ensure("caveman-config.js" in uninstall_sh, "uninstall.sh missing caveman-config.js")
 
     print("JSON manifests and JS/bash syntax OK")
+
+
+def verify_readme_install_docs() -> None:
+    section("README Install Docs")
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    ensure("| **OpenCode** |" in readme, "README missing OpenCode install row")
+    ensure("`plugin` array in `opencode.json`" in readme, "README missing opencode.json plugin array docs")
+
+    print("README install docs mention OpenCode")
+
+
+def verify_opencode_plugin() -> None:
+    section("OpenCode Plugin")
+
+    run(["node", "tests/test_opencode_package.js"])
+    run(["node", "tests/test_opencode_assets.js"])
+    run(["node", "tests/test_opencode_runtime.js"])
+
+    print("OpenCode package, asset sync, and runtime tests OK")
 
 
 def verify_powershell_static() -> None:
@@ -401,6 +427,8 @@ def main() -> int:
         verify_skill_frontmatter_upload_compatibility,
         verify_synced_files,
         verify_manifests_and_syntax,
+        verify_readme_install_docs,
+        verify_opencode_plugin,
         verify_powershell_static,
         verify_compress_fixtures,
         verify_compress_cli,
